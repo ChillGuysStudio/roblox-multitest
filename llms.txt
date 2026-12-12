@@ -18,7 +18,9 @@ playtests Roblox Studio's own MCP server is enough.
 ## Tools
 
 - start_test(clients, test_args, place): one server + N clients, waits until all joined
-- add_clients(count), remove_client(window), stop_test(result)
+- add_clients(count), remove_client(window)
+- stop_test(result, then_mode): ends the test and sets Studio's test mode dropdown back to Test
+- set_test_mode(mode): test, test_here or run
 - list_windows(): windows named edit, server, Player1, Player2, ...
 - run_luau(window, code): Luau in that window's DataModel
 - screenshot(window, camera_position, look_at_position, fullscreen)

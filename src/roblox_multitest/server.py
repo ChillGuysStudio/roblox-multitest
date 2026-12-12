@@ -15,7 +15,9 @@ MCP by itself. This server runs a StudioMCP of its own as a child process, speak
 a client, and works out which connected Studio is which.
 
 Run:  roblox-multitest               (stdio transport; see README.md for MCP client setup)
-Env:  ROBLOX_STUDIO_MCP        command line of Studio's MCP server, if it is not the default
+Env:  ROBLOX_MULTITEST_AFTER    what stop_test sets Studio's test mode dropdown to: test (default),
+                               test_here, run, or keep
+      ROBLOX_STUDIO_MCP        command line of Studio's MCP server, if it is not the default
                                (Windows: %LOCALAPPDATA%\\Roblox\\mcp.bat; macOS: StudioMCP in the app)
       ROBLOX_MULTITEST_FRONT   macOS: "1" also brings a window to the front before its screenshot
 
@@ -331,6 +333,67 @@ async def wait_for(check, timeout_s: float, every: float = 2.0):
         await asyncio.sleep(every)
 
 
+# ------------------------------------------------------------------ Studio's test mode dropdown
+#
+# A multiplayer test leaves the dropdown next to Studio's Play button on "Server & Clients", so the
+# developer's next F5 starts a server and clients again. Studio has no API for that dropdown: it is
+# set the way a person does it, with two clicks sent through Studio's MCP into the toolbar (the
+# built-in "Ribbon" plugin GUI) and the menu it opens. No real mouse movement, no focus change.
+
+_RIBBON = "rplg_sabuiltin_Ribbon.rbxm_Ribbon"
+_RIBBON_MENU = "rplg_sabuiltin_Ribbon.rbxm_Menus/"
+_DROPDOWN_AT = (55, 16)  # the dropdown, in the toolbar's own coordinates
+_MENU_FIRST_Y, _MENU_ROW = 18, 23.3  # the menu's rows: Test, Test Here, Run, ...
+_TEST_MODES = {"test": (0, "Test"), "test_here": (1, "Test Here"), "run": (2, "Run")}
+
+
+async def _plugin_guis(w: Window) -> list[str]:
+    listing = text_of(await backend.call("list_plugin_guis", {"studio_id": w.studio_id}, timeout=30))
+    return [g.strip() for g in re.findall(r"plugin_gui_id:\s*(.+?)\s*\|", listing)]
+
+
+async def _click_gui(w: Window, gui: str, x: float, y: float) -> None:
+    await backend.call(
+        "user_mouse_input",
+        {
+            "studio_id": w.studio_id,
+            "datamodel_type": "Edit",
+            "plugin_gui_id": gui,
+            "actions": [
+                {"action": "moveTo", "x": x, "y": y},
+                {"action": "wait", "wait_time_ms": 150},
+                {"action": "mouseButtonClick", "mouse_button": "left"},
+                {"action": "wait", "wait_time_ms": 500},
+            ],
+        },
+        timeout=60,
+    )
+
+
+async def _set_test_mode(editor: Window, mode: str) -> str:
+    """Pick `mode` in the editor's test mode dropdown. Returns what happened, as a sentence."""
+    if mode not in _TEST_MODES:
+        raise RuntimeError('mode must be "test", "test_here" or "run"')
+    row, label = _TEST_MODES[mode]
+    try:
+        guis = await _plugin_guis(editor)
+        if _RIBBON not in guis:
+            return "Studio's test mode dropdown was left as it is: the toolbar is not reachable through Studio's MCP."
+        if any(g.startswith(_RIBBON_MENU) for g in guis):
+            return "Studio's test mode dropdown was left as it is: a toolbar menu is open."
+        await _click_gui(editor, _RIBBON, *_DROPDOWN_AT)
+        menus = [g for g in await _plugin_guis(editor) if g.startswith(_RIBBON_MENU)]
+        if len(menus) != 1:
+            return "Studio's test mode dropdown was left as it is: its menu did not open (the toolbar's layout may have changed)."
+        await _click_gui(editor, menus[0], 30, _MENU_FIRST_Y + _MENU_ROW * row)
+        if any(g.startswith(_RIBBON_MENU) for g in await _plugin_guis(editor)):
+            await _click_gui(editor, _RIBBON, *_DROPDOWN_AT)  # (still open: close it again)
+            return "Studio's test mode dropdown may not have changed: its menu did not close after the click."
+        return f'Studio\'s test mode dropdown is back on "{label}" (clicked for you; the dropdown cannot be read back).'
+    except RuntimeError as e:
+        return f"Studio's test mode dropdown was left as it is: {e}"
+
+
 # ------------------------------------------------------------------ the tools
 
 mcp = FastMCP(
@@ -338,7 +401,7 @@ mcp = FastMCP(
     instructions=(
         "Multiplayer tests in Roblox Studio: start_test launches a local server with test clients "
         "(each in its own Studio window), add_clients / remove_client change who is in, stop_test ends "
-        "it. Every window has a name (list_windows: edit, server, Player1, Player2, ...) and can be "
+        "it and puts Studio's test mode dropdown back on Test. Every window has a name (list_windows: edit, server, Player1, Player2, ...) and can be "
         "controlled with run_luau, screenshot, mouse, keyboard, console, or any tool of Studio's own "
         "MCP through studio_tool. Roblox Studio must be open with the place, with its MCP server on."
     ),
@@ -483,9 +546,17 @@ return "leaving"
 
 
 @mcp.tool()
-async def stop_test(result: str = "", timeout_s: float = 60) -> str:
+async def stop_test(result: str = "", timeout_s: float = 60, then_mode: str = "") -> str:
     """End the running multiplayer test (StudioTestService:EndTest on the server): the server and
-    every client window close and the editor is as before. `result` is recorded as the test's result."""
+    every client window close and the editor is as before. `result` is recorded as the test's result.
+
+    A multiplayer test leaves Studio's test mode dropdown (next to the Play button) on "Server &
+    Clients". Afterwards this sets it back, so the developer's own F5 is a normal solo test again:
+    then_mode = "test" (the default), "test_here" or "run"; "keep" leaves the dropdown alone. The
+    default can be changed with the environment variable ROBLOX_MULTITEST_AFTER."""
+    mode = (then_mode or os.environ.get("ROBLOX_MULTITEST_AFTER") or "test").strip().lower()
+    if mode != "keep" and mode not in _TEST_MODES:
+        raise RuntimeError('then_mode must be "test", "test_here", "run" or "keep"')
     windows = await discover()
     server = next((w for w in windows if w.role == "server"), None)
     if server is None:
@@ -499,8 +570,29 @@ async def stop_test(result: str = "", timeout_s: float = 60) -> str:
     after = await wait_for(closed, timeout_s)
     if after is None:
         after = await discover()
-        return table(after, await test_state(after), f"Some test windows were still open after {timeout_s:.0f} s.")
-    return table(after, await test_state(after), "The test has ended.")
+        return table(after, await test_state(after), f"Some test windows were still open after {timeout_s:.0f} s; the test mode dropdown was not touched.")
+    note = "The test has ended."
+    editor = next((w for w in after if w.role == "edit"), None)
+    if mode != "keep" and editor is not None:
+        await asyncio.sleep(1.0)  # (the toolbar comes back to life a moment after the test)
+        note += " " + await _set_test_mode(editor, mode)
+    return table(after, await test_state(after), note)
+
+
+@mcp.tool()
+async def set_test_mode(mode: str = "test", place: str = "") -> str:
+    """Set Studio's test mode dropdown (next to the Play button) in the editor's window: "test",
+    "test_here" or "run". Use it when a multiplayer test ended some other way than stop_test and left
+    the dropdown on "Server & Clients". start_test needs no preparation: it switches the dropdown to
+    "Server & Clients" by itself. Only works while no test is running. place: part of the place's
+    name, when several Studios are open."""
+    windows = await discover()
+    if any(w.role in ("server", "client", "loading", "solo-server", "solo-client") for w in windows):
+        raise RuntimeError("A test is running: the dropdown can only be changed in Edit mode.")
+    editors = [w for w in windows if w.role == "edit" and place.lower() in w.place.lower()]
+    if len(editors) != 1:
+        raise RuntimeError("Need exactly one Studio in Edit mode" + (f' matching "{place}"' if place else "") + f"; found {len(editors)}.")
+    return await _set_test_mode(editors[0], mode.strip().lower())
 
 
 @mcp.tool()

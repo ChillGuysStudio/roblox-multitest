@@ -18,7 +18,8 @@ adds the multi-client part.
 | `start_test(clients)` | Starts one local server and 1-8 test clients, each in its own Studio window, and waits until all have joined. |
 | `add_clients(count)` | Adds players to the running test. |
 | `remove_client(window)` | Makes one player leave, as if they quit. |
-| `stop_test(result)` | Ends the test and closes its windows. |
+| `stop_test(result)` | Ends the test, closes its windows, and sets Studio's test mode dropdown back to **Test**. |
+| `set_test_mode(mode)` | Sets that dropdown to `test`, `test_here` or `run`. |
 | `list_windows()` | Lists the windows by name (`edit`, `server`, `Player1`, `Player2`, ...) and the test's state. |
 | `run_luau(window, code)` | Runs Luau in that window (the server, or one player's client) and returns the result. |
 | `screenshot(window)` | Captures what that player sees, optionally from a camera position. Makes the window full-screen first, so a minimized window is not captured empty. |
@@ -84,6 +85,18 @@ The test itself is Studio's documented
 `ExecuteMultiplayerTestAsync` from the editor, `AddPlayers` and `EndTest` on the server,
 `LeaveTest` on a client. No Studio plugin is installed.
 
+## The test mode dropdown
+
+A multiplayer test leaves the dropdown next to Studio's Play button on **Server & Clients**, so
+your next F5 would start a server and clients again. `stop_test` puts it back on **Test** (or what
+`then_mode` / `ROBLOX_MULTITEST_AFTER` says). `start_test` needs nothing: Studio switches to Server
+& Clients by itself.
+
+Studio has no API for this dropdown. The server clicks it the way you would, with input sent
+through Studio's MCP into the toolbar; your mouse and keyboard focus are not touched. It cannot
+read the dropdown back, and the click positions are those of Studio's toolbar as of December 2026:
+if the layout changes, the server notices the menu did not open and leaves the dropdown alone.
+
 ## Platforms
 
 - **Windows:** built and tested here (Windows 10, Claude Code, Studio of December 2026).
@@ -96,6 +109,7 @@ Environment variables:
 | Variable | Use |
 |---|---|
 | `ROBLOX_STUDIO_MCP` | Command that starts Studio's MCP server, if it is not in the default place. |
+| `ROBLOX_MULTITEST_AFTER` | What `stop_test` sets the test mode dropdown to: `test` (default), `test_here`, `run`, or `keep`. |
 | `ROBLOX_MULTITEST_FRONT` | macOS only: `1` brings a window to the front before its screenshot. |
 
 ## Limits
