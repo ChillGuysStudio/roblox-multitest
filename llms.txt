@@ -1,0 +1,40 @@
+# roblox-multitest
+
+> MCP server for multiplayer playtests in Roblox Studio. An AI agent can start a local server with
+> 1-8 test clients, add or remove players during the test, and control each test window by name
+> (run Luau, screenshot, mouse, keyboard, output log). Builds on Roblox Studio's built-in MCP
+> server and the documented StudioTestService API. MIT licensed. Not affiliated with Roblox.
+
+Use it when a task needs more than one player in Roblox Studio: PvP rules, replication between
+clients, join and leave handling, lobbies, anything a solo playtest cannot show. For solo
+playtests Roblox Studio's own MCP server is enough.
+
+## Install
+
+- Claude Code: `claude mcp add --scope user roblox-multitest -- uvx --from git+https://github.com/ChillGuysStudio/roblox-multitest roblox-multitest`
+- Other MCP clients: command `uvx`, args `["--from", "git+https://github.com/ChillGuysStudio/roblox-multitest", "roblox-multitest"]`
+- Needs: Roblox Studio open in Edit mode with "Enable Studio as MCP server" on; uv; Windows (macOS untested).
+
+## Tools
+
+- start_test(clients, test_args, place): one server + N clients, waits until all joined
+- add_clients(count), remove_client(window), stop_test(result)
+- list_windows(): windows named edit, server, Player1, Player2, ...
+- run_luau(window, code): Luau in that window's DataModel
+- screenshot(window, camera_position, look_at_position, fullscreen)
+- mouse(window, actions), keyboard(window, actions), console(window)
+- studio_tool(window, tool, arguments): any tool of Studio's own MCP in that window
+- arrange_windows(layout): fullscreen, tile, minimize, restore
+
+## Limits
+
+- 8 clients per call, one test per Studio; each window is a Studio process of about 2 GB
+- The server's view cannot be captured; use a client with a camera position
+- Tested on Windows only
+
+## Docs
+
+- [README](https://github.com/ChillGuysStudio/roblox-multitest/blob/main/README.md): tools, install, how it works, safety
+- [CONTRIBUTING](https://github.com/ChillGuysStudio/roblox-multitest/blob/main/CONTRIBUTING.md): forks and pull requests
+- [Roblox Studio MCP server](https://create.roblox.com/docs/studio/mcp): the official server this builds on
+- [StudioTestService](https://create.roblox.com/docs/reference/engine/classes/StudioTestService): the API used to run the test
